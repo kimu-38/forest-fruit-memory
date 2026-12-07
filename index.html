@@ -7,6 +7,7 @@
 <title>森の果物めくり</title>
 <style>
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   :root {
     --forest-dark: #08251a; --forest: #123f2b; --card-green: #1a5239;
     --cream: #f6e9c6; --ivory: #fffaea; --ink: #23402f; --gold: #ffcf4a;
@@ -50,9 +51,12 @@
     width: 100%; max-width: 480px; margin-bottom: 8px;
     display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
   }
-  #sound { grid-column: 3; justify-self: end; width: 60px; min-height: 44px; }
+  button.mini { grid-row: 1; width: 60px; min-height: 44px; }
+  #hint { grid-column: 1; justify-self: start; }
+  #sound { grid-column: 3; justify-self: end; }
+  button.ctl:disabled { opacity: .6; cursor: default; }
   h1 {
-    grid-column: 2; margin: 0; white-space: nowrap; font-size: clamp(23px, 6.4vw, 34px); line-height: 1.3; letter-spacing: .06em;
+    grid-column: 2; grid-row: 1; margin: 0; white-space: nowrap; font-size: clamp(23px, 6.4vw, 34px); line-height: 1.3; letter-spacing: .06em;
     text-shadow: 0 2px 6px rgba(4,24,15,.75);
   }
   .stats, .controls {
@@ -72,19 +76,32 @@
   button.ctl small { display: block; font-size: 12px; font-weight: 400; }
   button.ctl.active, button.ctl:active { background: var(--cream); border-color: var(--cream); color: var(--ink); }
   @media (hover: hover) {
-    button.ctl:not(#sound):hover { background: var(--cream); border-color: var(--cream); color: var(--ink); }
+    button.ctl:not(.mini):hover { background: var(--cream); border-color: var(--cream); color: var(--ink); }
   }
-  @media (min-width: 480px) { button.ctl:not(#sound) { font-size: 15px; } .stat .label { font-size: 13px; } }
+  @media (min-width: 480px) { button.ctl:not(.mini) { font-size: 15px; } .stat .label { font-size: 13px; } }
+
+  /* ヒント欄：ONの間は常に場所を確保し、途中でカードの位置がずれないようにする */
+  .hintbar {
+    position: sticky; top: calc(6px + env(safe-area-inset-top)); z-index: 5;
+    width: 100%; max-width: 480px; height: 48px; margin: -4px 0 12px; border-radius: 12px;
+    display: flex; align-items: center; justify-content: center; background: #0a2d1e;
+  }
+  .hintbar span { font-size: 14px; color: var(--cream); }
+  #useHint {
+    width: 100%; height: 100%; border: none; border-radius: 12px;
+    background: var(--gold); color: var(--ink); font-size: 17px; font-weight: 700;
+  }
 
   /* 盤面：画面の幅と高さの両方に収まる大きさを選ぶ */
   .board {
-    --cols: 3; --rows: 4; --gap: 8px;
+    --cols: 3; --rows: 4; --gap: 8px; --reserve: 222px;
     --card-w: clamp(58px,
       min((100vw - 32px - (var(--cols) - 1) * var(--gap)) / var(--cols),
-          (100 * var(--vh) - 222px - (var(--rows) - 1) * var(--gap)) / var(--rows) / 1.2),
+          (100 * var(--vh) - var(--reserve) - (var(--rows) - 1) * var(--gap)) / var(--rows) / 1.2),
       112px);
     display: grid; gap: var(--gap); grid-template-columns: repeat(var(--cols), var(--card-w)); justify-content: center;
   }
+  .hint-on .board { --reserve: 280px; }
   .board[data-size="8"] { --cols: 4; --rows: 4; }
   .board[data-size="12"] { --cols: 4; --rows: 6; }
   @media (min-width: 600px) {
@@ -123,6 +140,13 @@
     35% { border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold), 0 0 20px 6px rgba(255,207,74,.8); }
   }
 
+  /* ヒントの候補2枚：どちらも同じ光り方 */
+  .card.hint .back {
+    border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold), 0 0 16px 4px rgba(255,207,74,.75);
+    animation: hint-glow 1s ease-in-out infinite alternate;
+  }
+  @keyframes hint-glow { from { box-shadow: 0 0 0 2px var(--gold), 0 0 8px 1px rgba(255,207,74,.45); } }
+
   .overlay {
     position: fixed; inset: 0; z-index: 10; padding: 20px; background: rgba(4,22,14,.72);
     display: none; align-items: center; justify-content: center;
@@ -131,10 +155,18 @@
   .overlay.show { display: flex; animation: appear .3s ease-out .6s both; }
   @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
   .modal {
-    width: 100%; max-width: 330px; background: var(--ivory); color: var(--ink); text-align: center;
+    width: 100%; max-width: 330px; max-height: 100%; overflow-y: auto; background: var(--ivory); color: var(--ink); text-align: center;
     padding: 22px 20px 24px; border-radius: 20px; border: 3px solid #e2c777;
   }
-  .basket { width: 104px; height: auto; }
+  .modal h3 { margin: 14px 0 6px; font-size: 15px; }
+  .ranks { list-style: none; margin: 0; padding: 0; }
+  .ranks li {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 8px;
+    min-height: 34px; padding: 4px 8px; border-radius: 8px; font-size: 16px; font-variant-numeric: tabular-nums;
+  }
+  .ranks li.now { background: #f9e7a8; font-weight: 700; }
+  .tag { padding: 1px 7px; border-radius: 99px; background: #1d5a3b; color: var(--ivory); font-size: 12px; font-weight: 400; white-space: nowrap; }
+  .basket { width: 88px; height: auto; }
   .modal h2 { margin: 4px 0 8px; font-size: 28px; color: #1d5a3b; }
   .modal p { margin: 0; font-size: 16px; line-height: 1.7; }
   .modal button {
@@ -144,6 +176,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .inner { transition: none; }
+    .card.hint .back { animation: none; }
   }
 </style>
 </head>
@@ -175,8 +208,9 @@
   </div>
 
   <div class="top">
+    <button class="ctl mini" id="hint" type="button">ヒント<small>OFF</small></button>
     <h1>森の果物めくり</h1>
-    <button class="ctl active" id="sound" type="button">音 ON</button>
+    <button class="ctl mini active" id="sound" type="button">音 ON</button>
   </div>
   <div class="stats">
     <div class="stat"><span class="label">手数</span><b id="moves">0</b></div>
@@ -189,6 +223,10 @@
     <button class="ctl" data-pairs="8">ふつう<small>8組</small></button>
     <button class="ctl" data-pairs="12">むずかしい<small>12組</small></button>
     <button class="ctl" id="restart">やり直す</button>
+  </div>
+  <div class="hintbar" id="hintbar" hidden>
+    <span id="hintText" role="status"></span>
+    <button id="useHint" type="button" hidden>ヒントを使う</button>
   </div>
   <div class="board" id="board"></div>
 
@@ -208,6 +246,8 @@
       </svg>
       <h2>収穫完了！</h2>
       <p id="result"></p>
+      <h3 id="rankTitle"></h3>
+      <ol class="ranks" id="ranks"></ol>
       <button id="again">もう一回</button>
     </div>
   </div>
@@ -217,16 +257,87 @@ const EMOJIS = ["🍎","🍌","🍇","🍓","🍒","🍑","🍍","🥝","🍉","
 let pairs = 6, first = null, lock = false, moves = 0, matched = 0, seconds = 0, timer = null;
 
 const $ = id => document.getElementById(id);
-const bestKey = () => "memory-best-" + pairs;
+const LEVELS = { 6: "かんたん", 8: "ふつう", 12: "むずかしい" };
 
 // サンドボックス化されたプレビューでは localStorage に触れるだけで例外になるため、
 // 失敗したらメモリ上の記録に切り替える（ページを閉じると消える）
 const memoryStore = {};
-function loadBest() {
-  try { return localStorage.getItem(bestKey()); } catch { return memoryStore[bestKey()] ?? null; }
+function load(key) {
+  try { return localStorage.getItem(key); } catch { return memoryStore[key] ?? null; }
 }
-function saveBest(value) {
-  try { localStorage.setItem(bestKey(), value); } catch { memoryStore[bestKey()] = value; }
+function save(key, value) {
+  try { localStorage.setItem(key, value); } catch { memoryStore[key] = value; }
+}
+
+// ---- 自己ベスト上位3件（難易度ごと）。seconds が null の記録は旧版のもの ----
+const byRank = (a, b) => a.moves - b.moves || (a.seconds ?? 1e9) - (b.seconds ?? 1e9);
+function loadRecords() {
+  try {
+    const list = JSON.parse(load("memory-records-" + pairs));
+    if (Array.isArray(list)) {
+      return list.filter(x => x && Number.isFinite(x.moves)).map(x => ({
+        moves: x.moves, seconds: Number.isFinite(x.seconds) ? x.seconds : null, hint: x.hint === true,
+      })).sort(byRank).slice(0, 3);
+    }
+  } catch {}
+  const old = Number(load("memory-best-" + pairs)); // 旧版は手数だけを保存していた
+  return old > 0 ? [{ moves: old, seconds: null, hint: false }] : [];
+}
+function addRecord(record) {
+  const list = [...loadRecords(), record].sort(byRank).slice(0, 3);
+  save("memory-records-" + pairs, JSON.stringify(list));
+  return list;
+}
+
+// ---- 2択ヒント ----
+const MISSES_FOR_HINT = 5;
+let hintOn = false;      // 開始前の設定（ページを開いたときはOFF）
+let misses = 0;          // 連続で外した回数
+let armed = false;       // 「ヒントを使う」を押し、1枚目を待っている
+let choices = null;      // 光っている候補2枚
+let hintUsed = false;    // この回で実際に候補を光らせたか
+
+function giveHint() {
+  armed = false;
+  const rest = [...$("board").children].filter(c => c !== first && !c.classList.contains("matched"));
+  const answer = rest.find(c => c.dataset.emoji === first.dataset.emoji);
+  const others = rest.filter(c => c !== answer);
+  if (!others.length) return; // 候補が1枚だけならヒントなし
+  choices = [answer, others[Math.floor(Math.random() * others.length)]];
+  choices.forEach(c => c.classList.add("hint"));
+  hintUsed = true;
+}
+
+function clearChoices() {
+  if (choices) choices.forEach(c => c.classList.remove("hint"));
+  choices = null;
+}
+
+function showHint() {
+  $("hint").innerHTML = `ヒント<small>${hintOn ? "ON" : "OFF"}</small>`;
+  $("hint").setAttribute("aria-pressed", hintOn);
+  $("hint").classList[hintOn ? "add" : "remove"]("active");
+  $("hint").disabled = timer !== null; // 切り替えは開始前だけ
+  $("hintbar").hidden = !hintOn;
+  document.body.classList[hintOn ? "add" : "remove"]("hint-on");
+  const ready = hintOn && misses >= MISSES_FOR_HINT && pairs - matched >= 2 && !armed && !choices;
+  $("useHint").hidden = !ready;
+  $("hintText").hidden = ready;
+  $("hintText").textContent = choices ? "光っている2枚から選んでください"
+    : armed ? "1枚目をめくってください"
+    : `${MISSES_FOR_HINT}回連続で外すとヒントが使えます`;
+}
+
+function toggleHint() {
+  if (timer !== null) return;
+  hintOn = !hintOn;
+  showHint();
+}
+
+function useHint() {
+  armed = true;
+  if (first) giveHint(); // すでに1枚めくっていれば、そのカードで使う
+  showHint();
 }
 
 // ---- 効果音（Web Audioで合成。失敗してもゲームは止めない） ----
@@ -337,10 +448,11 @@ function shuffle(a) {
 function start() {
   clearInterval(timer); timer = null;
   first = null; lock = false; moves = 0; matched = 0; seconds = 0;
+  misses = 0; armed = false; choices = null; hintUsed = false;
   $("moves").textContent = 0; $("time").textContent = 0; $("pairs").textContent = 0;
   $("total").textContent = pairs;
-  const best = loadBest();
-  $("best").textContent = best ? best + "手" : "-";
+  const best = loadRecords()[0];
+  $("best").textContent = best ? best.moves + "手" : "-";
   $("overlay").classList.remove("show");
 
   const board = $("board");
@@ -355,35 +467,49 @@ function start() {
     card.onclick = () => flip(card);
     board.appendChild(card);
   });
+  showHint();
 }
 
 function flip(card) {
   if (lock || card === first || card.classList.contains("matched") || card.classList.contains("flipped")) return;
+  if (choices && !choices.includes(card)) return; // ヒント中は光っている2枚だけ
   if (!timer) timer = setInterval(() => $("time").textContent = ++seconds, 1000);
   card.classList.add("flipped");
   play("flip");
-  if (!first) { first = card; return; }
+  if (!first) {
+    first = card;
+    if (armed) giveHint();
+    showHint();
+    return;
+  }
+  clearChoices();
 
   moves++; $("moves").textContent = moves;
   if (first.dataset.emoji === card.dataset.emoji) {
     first.classList.add("matched"); card.classList.add("matched");
-    first = null; matched++; $("pairs").textContent = matched;
+    first = null; misses = 0; matched++; $("pairs").textContent = matched;
     play("match");
     if (matched === pairs) win();
   } else {
-    lock = true;
+    lock = true; misses++;
     const a = first; first = null;
     setTimeout(() => { a.classList.remove("flipped"); card.classList.remove("flipped"); lock = false; }, 800);
   }
+  showHint();
 }
 
 function win() {
   clearInterval(timer);
   play("win");
-  const best = Number(loadBest()) || Infinity;
+  const record = { moves, seconds, hint: hintUsed };
+  const ranks = addRecord(record);
   let msg = `${moves}手・${seconds}秒でクリアしました！`;
-  if (moves < best) { saveBest(moves); msg += "<br>🏆 ベスト記録更新！"; }
+  if (ranks[0] === record) msg += "<br>🏆 ベスト記録更新！";
+  if (hintUsed) msg += '<br><span class="tag">ヒント使用</span>';
   $("result").innerHTML = msg;
+  $("rankTitle").textContent = `自己ベスト（${LEVELS[pairs]}）`;
+  $("ranks").innerHTML = ranks.map((x, i) =>
+    `<li${x === record ? ' class="now"' : ""}>${i + 1}位 ${x.moves}手・${x.seconds === null ? "時間未記録" : x.seconds + "秒"}${x.hint ? ' <span class="tag">ヒント使用</span>' : ""}</li>`).join("");
   setTimeout(() => $("overlay").classList.add("show"), 500);
 }
 
@@ -391,6 +517,8 @@ document.querySelectorAll("[data-pairs]").forEach(b => b.onclick = () => {
   document.querySelectorAll("[data-pairs]").forEach(x => x.classList.remove("active"));
   b.classList.add("active"); pairs = Number(b.dataset.pairs); start();
 });
+$("hint").onclick = toggleHint;
+$("useHint").onclick = useHint;
 $("sound").onclick = toggleSound;
 $("restart").onclick = start;
 $("again").onclick = start;
