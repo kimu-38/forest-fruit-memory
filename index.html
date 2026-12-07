@@ -62,7 +62,8 @@
   .stats, .controls {
     width: 100%; max-width: 480px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px;
   }
-  .stats { background: rgba(5,28,18,.66); border-radius: 12px; padding: 6px 4px; margin-bottom: 8px; gap: 0; }
+  .stats { background: rgba(5,28,18,.66); border-radius: 12px; padding: 6px 4px; margin-bottom: 8px; gap: 0; grid-template-columns: repeat(4, minmax(0, 1fr)) 56px; align-items: center; }
+  #openRecords { min-height: 44px; }
   .stat { text-align: center; font-size: 13px; line-height: 1.3; white-space: nowrap; }
   .stat .label { display: block; font-size: 12px; color: var(--cream); }
   .stat b, .stat span:not(.label) { font-size: 18px; font-variant-numeric: tabular-nums; }
@@ -154,6 +155,7 @@
   /* 最後のペアの光を見せてから現れる */
   .overlay.show { display: flex; animation: appear .3s ease-out .6s both; }
   @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
+  #records.show { animation: none; }
   .modal {
     width: 100%; max-width: 330px; max-height: 100%; overflow-y: auto; background: var(--ivory); color: var(--ink); text-align: center;
     padding: 22px 20px 24px; border-radius: 20px; border: 3px solid #e2c777;
@@ -165,6 +167,8 @@
     min-height: 34px; padding: 4px 8px; border-radius: 8px; font-size: 16px; font-variant-numeric: tabular-nums;
   }
   .ranks li.now { background: #f9e7a8; font-weight: 700; }
+  .ranks small { font-size: 12px; font-weight: 400; color: #5b6f62; }
+  .ranks .none, .modal .note { font-size: 14px; color: #5b6f62; }
   .tag { padding: 1px 7px; border-radius: 99px; background: #1d5a3b; color: var(--ivory); font-size: 12px; font-weight: 400; white-space: nowrap; }
   .basket { width: 88px; height: auto; }
   .modal h2 { margin: 4px 0 8px; font-size: 28px; color: #1d5a3b; }
@@ -173,6 +177,11 @@
     margin-top: 16px; min-height: 50px; padding: 10px 32px; border: none; border-radius: 12px;
     background: #1d5a3b; color: var(--ivory); font-size: 17px; font-weight: 700;
   }
+
+  .modal button.reset { display: block; margin: 14px auto 0; min-height: 44px; padding: 8px 16px; background: none; border: 1.5px solid #a33a2a; color: #a33a2a; font-size: 14px; }
+  .modal .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .modal .answers button { padding: 10px 4px; }
+  .modal button.danger { background: #a33a2a; }
 
   @media (prefers-reduced-motion: reduce) {
     .inner { transition: none; }
@@ -217,6 +226,7 @@
     <div class="stat"><span class="label">時間</span><b id="time">0</b>秒</div>
     <div class="stat"><span class="label">ペア</span><b id="pairs">0</b>/<span id="total">0</span></div>
     <div class="stat"><span class="label">ベスト</span><b id="best">-</b></div>
+    <button class="ctl" id="openRecords" type="button">記録</button>
   </div>
   <div class="controls">
     <button class="ctl active" data-pairs="6">かんたん<small>6組</small></button>
@@ -252,6 +262,25 @@
     </div>
   </div>
 
+  <div class="overlay" id="records">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="recordsTitle">
+      <div id="recordsMain">
+        <h2 id="recordsTitle">自己ベスト</h2>
+        <div id="recordsList"></div>
+        <button id="closeRecords" type="button">閉じる</button>
+        <button class="reset" id="askReset" type="button">自己ベストをリセット</button>
+      </div>
+      <div id="resetConfirm" hidden>
+        <h2>記録を消しますか？</h2>
+        <p>すべての難易度の自己ベストを消します。元には戻せません。</p>
+        <div class="answers">
+          <button id="cancelReset" type="button">やめる</button>
+          <button class="danger" id="doReset" type="button">消す</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
 <script>
 const EMOJIS = ["🍎","🍌","🍇","🍓","🍒","🍑","🍍","🥝","🍉","🍋","🥥","🍈"];
 let pairs = 6, first = null, lock = false, moves = 0, matched = 0, seconds = 0, timer = null;
@@ -271,23 +300,68 @@ function save(key, value) {
 
 // ---- 自己ベスト上位3件（難易度ごと）。seconds が null の記録は旧版のもの ----
 const byRank = (a, b) => a.moves - b.moves || (a.seconds ?? 1e9) - (b.seconds ?? 1e9);
-function loadRecords() {
+function loadRecords(level = pairs) {
   try {
-    const list = JSON.parse(load("memory-records-" + pairs));
+    const list = JSON.parse(load("memory-records-" + level));
     if (Array.isArray(list)) {
       return list.filter(x => x && Number.isFinite(x.moves)).map(x => ({
         moves: x.moves, seconds: Number.isFinite(x.seconds) ? x.seconds : null, hint: x.hint === true,
       })).sort(byRank).slice(0, 3);
     }
   } catch {}
-  const old = Number(load("memory-best-" + pairs)); // 旧版は手数だけを保存していた
+  const old = Number(load("memory-best-" + level)); // 旧版は手数だけを保存していた
   return old > 0 ? [{ moves: old, seconds: null, hint: false }] : [];
+}
+// ファンファーレの条件：前の1位を上回ったか（初回・同記録・時間未記録との同手数は含めない）
+function beatsBest(record, best) {
+  if (!best) return false;
+  if (record.moves !== best.moves) return record.moves < best.moves;
+  return best.seconds !== null && record.seconds < best.seconds;
 }
 function addRecord(record) {
   const list = [...loadRecords(), record].sort(byRank).slice(0, 3);
   save("memory-records-" + pairs, JSON.stringify(list));
   return list;
 }
+
+const rankText = (x, i) => `${i + 1}位 ${x.moves}手・${x.seconds === null ? "時間未記録" : x.seconds + "秒"}`;
+const hintTag = '<span class="tag">ヒント使用</span>';
+
+// このゲームの記録だけを消す（音の設定や、同じサイトの他のデータには触れない）
+function eraseRecords() {
+  Object.keys(LEVELS).forEach(level => {
+    ["memory-records-", "memory-best-"].forEach(prefix => { // 後者は旧版の手数だけの記録
+      delete memoryStore[prefix + level];
+      try { localStorage.removeItem(prefix + level); } catch {}
+    });
+  });
+  $("best").textContent = "-";
+}
+
+function askReset(asking) {
+  $("recordsMain").hidden = asking;
+  $("resetConfirm").hidden = !asking;
+}
+
+function canStore() {
+  try {
+    localStorage.setItem("memory-test", "1"); localStorage.removeItem("memory-test");
+    return true;
+  } catch { return false; }
+}
+
+// 「記録」ボタン：保存済みの記録を全難易度まとめて表示する（開いている間はタイマーを止める）
+function openRecords() {
+  $("recordsList").innerHTML = Object.keys(LEVELS).map(level => {
+    const rows = loadRecords(level).map((x, i) =>
+      `<li>${rankText(x, i)} ${x.hint ? hintTag : "<small>ヒントなし</small>"}</li>`).join("");
+    return `<h3>${LEVELS[level]}</h3><ol class="ranks">${rows || '<li class="none">まだ記録がありません</li>'}</ol>`;
+  }).join("") + (canStore() ? "" : '<p class="note">この画面では記録を保存できません。閉じると消えます。</p>');
+  $("askReset").hidden = !Object.keys(LEVELS).some(level => loadRecords(level).length);
+  askReset(false);
+  $("records").classList.add("show");
+}
+function closeRecords() { $("records").classList.remove("show"); }
 
 // ---- 2択ヒント ----
 const MISSES_FOR_HINT = 5;
@@ -405,6 +479,11 @@ const SOUNDS = {
   toggle: t => tone(t, 560, 400, 0.09, 0.16, "triangle"),
   match: t => [880, 1175].forEach((f, i) => tone(t + 0.3 + i * 0.1, f, f, 0.2, 0.12)),
   win: t => [523, 659, 784, 1047].forEach((f, i) => tone(t + 1.1 + i * 0.12, f, f, 0.3, 0.13)),
+  // 1位更新の「タタターン♪」（約1秒）：短い2音のあと、明るい和音を伸ばす
+  fanfare: t => {
+    [0, 0.13].forEach(d => tone(t + 1.1 + d, 784, 784, 0.12, 0.12, "triangle"));
+    [[1047, 0.08], [1319, 0.05], [1568, 0.04]].forEach(([f, v]) => tone(t + 1.36, f, f, 0.74, v, "triangle"));
+  },
 };
 
 // iOS Safariはタップ処理の中で音を有効化する必要があるため、必ずクリックから呼ぶ
@@ -473,7 +552,7 @@ function start() {
 function flip(card) {
   if (lock || card === first || card.classList.contains("matched") || card.classList.contains("flipped")) return;
   if (choices && !choices.includes(card)) return; // ヒント中は光っている2枚だけ
-  if (!timer) timer = setInterval(() => $("time").textContent = ++seconds, 1000);
+  if (!timer) timer = setInterval(() => { if (!$("records").classList.contains("show")) $("time").textContent = ++seconds; }, 1000);
   card.classList.add("flipped");
   play("flip");
   if (!first) {
@@ -500,8 +579,8 @@ function flip(card) {
 
 function win() {
   clearInterval(timer);
-  play("win");
   const record = { moves, seconds, hint: hintUsed };
+  play(beatsBest(record, loadRecords()[0]) ? "fanfare" : "win");
   const ranks = addRecord(record);
   let msg = `${moves}手・${seconds}秒でクリアしました！`;
   if (ranks[0] === record) msg += "<br>🏆 ベスト記録更新！";
@@ -509,7 +588,7 @@ function win() {
   $("result").innerHTML = msg;
   $("rankTitle").textContent = `自己ベスト（${LEVELS[pairs]}）`;
   $("ranks").innerHTML = ranks.map((x, i) =>
-    `<li${x === record ? ' class="now"' : ""}>${i + 1}位 ${x.moves}手・${x.seconds === null ? "時間未記録" : x.seconds + "秒"}${x.hint ? ' <span class="tag">ヒント使用</span>' : ""}</li>`).join("");
+    `<li${x === record ? ' class="now"' : ""}>${rankText(x, i)}${x.hint ? " " + hintTag : ""}</li>`).join("");
   setTimeout(() => $("overlay").classList.add("show"), 500);
 }
 
@@ -517,6 +596,12 @@ document.querySelectorAll("[data-pairs]").forEach(b => b.onclick = () => {
   document.querySelectorAll("[data-pairs]").forEach(x => x.classList.remove("active"));
   b.classList.add("active"); pairs = Number(b.dataset.pairs); start();
 });
+$("openRecords").onclick = openRecords;
+$("closeRecords").onclick = closeRecords;
+$("askReset").onclick = () => askReset(true);
+$("cancelReset").onclick = () => askReset(false);
+$("doReset").onclick = () => { eraseRecords(); openRecords(); };
+$("records").onclick = e => { if (e.target === $("records")) closeRecords(); }; // 枠の外をタップ
 $("hint").onclick = toggleHint;
 $("useHint").onclick = useHint;
 $("sound").onclick = toggleSound;
